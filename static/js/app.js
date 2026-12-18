@@ -80,6 +80,10 @@ function switchTab(tabName) {
 // --- HELPER: Smooth numeric counter animation ---
 function animateValue(element, start, end, duration = 650, decimals = 2) {
     if (!element) return;
+    if (element._animFrameId) {
+        window.cancelAnimationFrame(element._animFrameId);
+        element._animFrameId = null;
+    }
 
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         element.textContent = end.toFixed(decimals);
@@ -94,12 +98,13 @@ function animateValue(element, start, end, duration = 650, decimals = 2) {
         const current = start + (end - start) * easeProgress;
         element.textContent = current.toFixed(decimals);
         if (progress < 1) {
-            window.requestAnimationFrame(step);
+            element._animFrameId = window.requestAnimationFrame(step);
         } else {
             element.textContent = end.toFixed(decimals);
+            element._animFrameId = null;
         }
     };
-    window.requestAnimationFrame(step);
+    element._animFrameId = window.requestAnimationFrame(step);
 }
 
 // --- SIDE PANEL (Google Maps place-details blade) ---
@@ -258,6 +263,8 @@ async function handleMapSubmit(e) {
         const bestIdx = 0; // After sorting, 0 is the best
 
         const bounds = new google.maps.LatLngBounds();
+        const routePolylines = [];
+        const routeCards = [];
 
         // Draw alternatives
         topRoutes.forEach((route, idx) => {
@@ -280,35 +287,67 @@ async function handleMapSubmit(e) {
 
             polyline.setMap(map);
             currentLayers.push(polyline);
+            routePolylines.push(polyline);
 
             if (isBest) {
                 const startMarker = new google.maps.Marker({
                     position: path[0],
                     map: map,
                     title: 'Start',
-                    icon: 'http://maps.google.com/mapfiles/ms/icons/green-dot.png'
+                    icon: 'https://maps.google.com/mapfiles/ms/icons/green-dot.png'
                 });
                 const endMarker = new google.maps.Marker({
                     position: path[path.length - 1],
                     map: map,
                     title: 'End',
-                    icon: 'http://maps.google.com/mapfiles/ms/icons/red-dot.png'
+                    icon: 'https://maps.google.com/mapfiles/ms/icons/red-dot.png'
                 });
                 currentLayers.push(startMarker, endMarker);
             }
         });
 
-        map.fitBounds(bounds);
+        const leftPad = window.innerWidth > 768 ? 380 : 20;
+        map.fitBounds(bounds, { top: 40, right: 40, bottom: 40, left: leftPad });
 
-        // Update UI with animated numbers for best route data
-        const bestRoute = topRoutes[bestIdx];
-        const liters = getFuel(bestRoute);
-        const co2Footprint = liters * 2.31; // Average 2.31 kg CO2 per liter of fuel
+        const computeEcoScore = (liters, distanceM) => {
+            const distKm = distanceM / 1000;
+            if (distKm <= 0) return 'A';
+            const lPer100Km = (liters / distKm) * 100;
+            if (lPer100Km <= 24) return 'A+';
+            if (lPer100Km <= 30) return 'A';
+            if (lPer100Km <= 36) return 'B';
+            if (lPer100Km <= 43) return 'C';
+            return 'D';
+        };
 
-        animateValue(document.getElementById('map-fuel-val'), 0, liters, 750, 2);
-        animateValue(document.getElementById('map-dist-val'), 0, bestRoute.distance_m / 1000, 600, 1);
-        animateValue(document.getElementById('map-time-val'), 0, Math.round(bestRoute.duration_s / 60), 600, 0);
-        animateValue(document.getElementById('map-co2-val'), 0, co2Footprint, 750, 2);
+        const selectRoute = (selectedIdx) => {
+            const selected = topRoutes[selectedIdx];
+            if (!selected) return;
+            const selLiters = getFuel(selected);
+            const selCo2 = selLiters * 2.31;
+
+            animateValue(document.getElementById('map-fuel-val'), 0, selLiters, 500, 2);
+            animateValue(document.getElementById('map-dist-val'), 0, selected.distance_m / 1000, 450, 1);
+            animateValue(document.getElementById('map-time-val'), 0, Math.round(selected.duration_s / 60), 450, 0);
+            animateValue(document.getElementById('map-co2-val'), 0, selCo2, 500, 2);
+
+            const ecoEl = document.getElementById('map-eco-score');
+            if (ecoEl) ecoEl.textContent = computeEcoScore(selLiters, selected.distance_m);
+
+            routePolylines.forEach((poly, i) => {
+                const active = i === selectedIdx;
+                poly.setOptions({
+                    strokeColor: active ? '#1a73e8' : '#70757a',
+                    strokeOpacity: active ? 1.0 : 0.55,
+                    strokeWeight: active ? 6 : 4,
+                    zIndex: active ? 10 : 1
+                });
+            });
+
+            routeCards.forEach((card, i) => {
+                card.classList.toggle('gm-best', i === selectedIdx);
+            });
+        };
 
         // Update comparison cards using safe DOM construction
         const comparisonsContainer = document.getElementById('route-comparisons');
@@ -322,8 +361,15 @@ async function handleMapSubmit(e) {
             const rTimeMin = Math.round(route.duration_s / 60);
 
             const card = buildRouteCard(idx, isBest, rLiters, rDistKm, rTimeMin, rCo2);
+            card.style.cursor = 'pointer';
+            card.addEventListener('click', () => selectRoute(idx));
+            routeCards.push(card);
             comparisonsContainer.appendChild(card);
         });
+
+        selectRoute(bestIdx);
+        const bestRoute = topRoutes[bestIdx];
+        const liters = getFuel(bestRoute);
 
         loader.hidden = true;
 

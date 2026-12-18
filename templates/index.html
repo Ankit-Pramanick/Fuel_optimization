@@ -14,11 +14,6 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
 
-    <!-- Google Maps JS API (loaded securely via Flask config) -->
-    <script src="https://maps.googleapis.com/maps/api/js?key={{ config.GOOGLE_MAPS_KEY }}&libraries=geometry&callback=initMap"
-        async defer></script>
-
-    <!-- Custom CSS -->
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 
     <!-- Inline loader fallback styling before CSS arrives -->
@@ -155,7 +150,7 @@
                 </div>
                 <div class="gm-metric">
                     <span class="gm-metric-label">Eco-Score</span>
-                    <span class="gm-metric-value gm-eco-score">A+</span>
+                    <span id="map-eco-score" class="gm-metric-value gm-eco-score">A+</span>
                 </div>
             </div>
         </div>
@@ -246,6 +241,9 @@
     </noscript>
 
     <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+    <!-- Load Google Maps JS API after app.js so window.initMap is always defined -->
+    <script src="https://maps.googleapis.com/maps/api/js?key={{ config.GOOGLE_MAPS_KEY }}&libraries=geometry&loading=async&callback=initMap"
+        async></script>
 </body>
 
 </html>
